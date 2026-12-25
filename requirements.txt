@@ -1,0 +1,4 @@
+Pillow>=12.1
+PySide6-Essentials>=6.8
+comtypes>=1.4
+-r requirements-ocr.txt

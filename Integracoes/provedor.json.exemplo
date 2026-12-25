@@ -1,0 +1,6 @@
+{
+  "name": "Minha IA",
+  "model": "nome-do-modelo-visual",
+  "url": "https://api.example.com/v1/chat/completions",
+  "key_env": "HYPERDIVE_MINHA_IA"
+}
