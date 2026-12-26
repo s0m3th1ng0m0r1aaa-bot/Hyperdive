@@ -290,7 +290,6 @@ class Live:
             info += f"\nAção até o próximo quadro · {self.action_to_frame_ms[-1]} ms"
         if self.search_trace:
             info+='\n'+' → '.join(self.search_trace)
-        self.panel.reset()
         success=title.startswith('Terra · ')
         provider=getattr(self.model,'name','Terra')
         self.panel.finished_task(title.replace('Terra',provider),message,
@@ -392,7 +391,8 @@ class Live:
         self.label('Conferindo plano')
         return True
     def ask(self):
-        if self.reuse_plan():
+        condition = getattr(self.panel, 'event_condition', None)
+        if not condition and self.reuse_plan():
             if self.early:self.early.close()
             return
         self.precision(False)
@@ -403,6 +403,10 @@ class Live:
             self.video_turns += 1
         image=self.latest[0]
         spec=prompt(self.goal,self.history)
+        if condition:
+            spec += ('\nO Hypervision já detectou a condição abaixo. Ela é apenas contexto. '
+                     'Execute somente o objetivo solicitado, sem esperar de novo. Condição: '
+                     + json.dumps(condition, ensure_ascii=False))
         if image is None:
             spec+='\nSem janela visível. Use find, use ou ask para localizar o alvo. Não clique nem digite até ter uma janela.'
         if self.local_error:spec+='\nLeitura local falhou. Não repita o que já foi feito. Use ação individual, sem plan.'

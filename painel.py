@@ -16,7 +16,7 @@ from queue import Queue,Empty
 
 NAMES={'click':'Clique','double':'Clique duplo','right':'Clique direito','move':'Mover cursor',
        'drag':'Arrastar','scroll':'Rolar','type':'Digitar','key':'Pressionar'}
-HELP=('Hyperdive 1.3 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nUse + → Hypervision para observar. Ctrl + Alt + J traz a barra de volta.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
+HELP=('Hyperdive 1.3.1 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nEm + → Hypervision, preencha a condição e a tarefa e escolha Observar e agir. Deixe a tarefa vazia para só receber um aviso. Ctrl + Alt + J traz a barra de volta.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
       '• Digite Olá, João!\n• Clique  (marque o ponto na tela)\n• Clique duplo em 420, 300\n'
       '• Clique direito\n• Mova para 540, 300\n• Arraste de 250, 180 até 450, 300\n'
       '• Procure e abra o arquivo notas.txt em Documentos\n• Clique no Edge na barra de tarefas\n'
@@ -53,6 +53,9 @@ class Panel(QWidget):
         self.last_report=None
         self.live=None
         self.watch = None
+        self.event_report = None
+        self.event_condition = None
+        self.after_activation = None
         self.inline=False
         self.home=None
         self.pin=Pin(self)
@@ -270,6 +273,9 @@ class Panel(QWidget):
             self.bar.go.setAccessibleDescription(text)
 
     def finished_task(self,title,message,info='',*,failed=False):
+        if self.event_report:
+            info = (info + '\n\n' + self.event_report).strip()
+        self.reset()
         self.last_report=(title,(message+'\n\n'+info).strip())
         self.heading.setText(title)
         self.body.setPlainText(self.last_report[1])
@@ -333,7 +339,10 @@ class Panel(QWidget):
             self.live.respond(text.strip())
             self.pointer.start()
         except Exception as e:self.problem(e)
-    def reset(self,*,keep_prepared=False):
+    def reset(self,*,keep_prepared=False,keep_event=False):
+        if not keep_event:
+            self.event_report = self.event_condition = None
+        self.after_activation = None
         if self.watch:
             self.watch.stop()
             self.watch = None
@@ -378,7 +387,6 @@ class Panel(QWidget):
         if self.picker:self.picker.close()
         e.accept()
     def problem(self,e):
-        self.reset()
         message=str(e) if isinstance(e,(ValueError,win.ControlError,PlanError)) else 'Confira a janela ou a imagem e tente novamente.'
         self.finished_task('Ação interrompida',message,failed=True)
     def details(self,title,text,action='',fn=None,pm=None):
@@ -459,25 +467,58 @@ class Panel(QWidget):
         try:
             if dialog.exec():
                 self.begin_watch(dialog.goal.text().strip(), dialog.targets,
-                                 previous, dialog.ai.isChecked())
+                                 previous, dialog.ai.isChecked(), dialog.action.text().strip())
         finally:
             dialog.deleteLater()
 
-    def begin_watch(self, goal, targets, previous, enrich):
+    def begin_watch(self, goal, targets, previous, enrich, action=''):
         from hypervision import Watch
         self.reset()
         anchor = targets[0].hwnd if targets else previous[0] if previous else int(self.winId())
         box = monitor_of(anchor)
-        self.busy(True, 'Hypervision')
+        self.busy(True, 'Hypervision → ação' if action else 'Hypervision')
         handle = int(self.winId())
         generation = self.generation
         self.watch = Watch(goal, tuple(targets), box, (handle, win.rect(handle)),
-                           self.provider or ChatGPTPlan(), enrich=enrich)
+                           self.provider or ChatGPTPlan(), enrich=enrich, action=action)
         self.watch.start(lambda result:self.jobs.put(
             (generation, self.watch_result, result, None)))
 
     def watch_result(self, result):
-        self.reset()
+        session = self.watch
+        if not session or session.cancel.is_set():
+            return
+        if session.action and result.matched:
+            self.reset()
+            if win.down(27):
+                return
+            self.event_report = f'Hypervision · {session.goal}\n{result.message}\n{result.detail}'
+            self.last_report = ('Hypervision', self.event_report)
+            self.event_condition = {'condição': session.goal}
+            if session.kind == 'crash' and session.targets:
+                self.event_condition['processo encerrado'] = session.targets[0].name
+            # A closed process has no input destination. Never reuse the window
+            # that happened to be active when the watch was armed.
+            self.last = None
+            target = result.target
+            items = sistema.plan(session.action)
+            needs_target = not items or items[0].kind in ('key', 'type')
+            if target and needs_target:
+                if not target.valid():
+                    raise win.ControlError('A janela observada mudou. Ação cancelada.')
+                allowed(target.hwnd, minimized=True)
+                if win.user.IsIconic(target.hwnd) or win.foreground() != target.hwnd:
+                    import descoberta
+                    self.busy(True, 'Hypervision')
+                    self.after_activation = (target, session.action)
+                    self.action_task = descoberta.activate(target.hwnd)
+                    self.schedule(1)
+                    return
+                self.last = (target.hwnd, target.pid)
+            self.start_task(session.action)
+            return
+        if session.action:
+            result = replace(result, message='Ação não iniciada. ' + result.message)
         self.finished_task('Hypervision', result.message, result.detail)
         self.bubble.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.ask_inline(Question(result.message[:360], (), None, diagnostic=True))
@@ -532,7 +573,7 @@ class Panel(QWidget):
         items=sistema.plan(goal)
         if not items:return False
         previous=self.last
-        self.reset()
+        self.reset(keep_event=True)
         self.busy(True,'Control device')
         self.system_goal=goal if len(items)==1 else None
         if self.pointer.virtual:self.pointer.start()
@@ -542,18 +583,19 @@ class Panel(QWidget):
 
     def open_site(self,url):
         previous=self.last
-        self.reset()
+        self.reset(keep_event=True)
         self.busy(True,'Control device')
         self.pointer.start()
         self.action_task=navegador.navigate(url,previous)
         self.schedule(20)
 
-    def start_task(self):
-        goal=self.bar.edit.text().strip()
+    def start_task(self,goal=None):
+        if goal is None:
+            goal=self.bar.edit.text().strip()
         if not goal:
             self.bar.edit.setFocus()
             return
-        if goal.startswith("?") and goal[1:].strip():
+        if not self.event_condition and goal.startswith("?") and goal[1:].strip():
             self.question(goal[1:].strip())
             return
         if self.system_task(goal):return
@@ -576,7 +618,7 @@ class Panel(QWidget):
         video, self.warm_video = self.warm_video, None
         if self.use_video and video is None:
             video = Video()
-        self.reset(keep_prepared=True)
+        self.reset(keep_prepared=True,keep_event=True)
         try:
             self.live = Live(self, goal, h, early=early, model=self.provider, video=video)
         except Exception:
@@ -692,7 +734,18 @@ class Panel(QWidget):
                 self.ask_inline(step)
             else:self.schedule(step)
         except StopIteration as completed:
-            self.reset()
+            if self.after_activation:
+                target, goal = self.after_activation
+                self.after_activation = self.action_task = None
+                try:
+                    if not target.valid() or win.foreground() != target.hwnd:
+                        raise win.ControlError('O destino mudou. Ação cancelada.')
+                    allowed(target.hwnd)
+                    self.last = (target.hwnd, target.pid)
+                    self.start_task(goal)
+                except Exception as e:
+                    self.problem(e)
+                return
             if isinstance(completed.value, Question):
                 self.finished_task('Hyperdive', completed.value.text)
                 self.ask_inline(completed.value)
@@ -719,6 +772,10 @@ class Panel(QWidget):
             if self.active_image:
                 im,ctx=self.active_image
                 self.analyze(im,text,ctx);return
+            from hypervision import conditional
+            if conditional(text):
+                self.setup_watch(text)
+                return
             if not text and self.callback:
                 return
             if not text:
@@ -782,7 +839,7 @@ if __name__=='__main__':
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Hyperdive.Windows')
     app=QApplication(sys.argv)
     app.setApplicationName('Hyperdive')
-    app.setApplicationVersion('1.3.0')
+    app.setApplicationVersion('1.3.1')
     singleton=unique_bar()
     app.setQuitOnLastWindowClosed(False)
     panel=Panel()

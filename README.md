@@ -1,6 +1,8 @@
-# Hyperdive 1.3
+# Hyperdive 1.3.1
 
 Assistente flutuante para Windows que usa visão, teclado, mouse e busca local para executar tarefas em linguagem natural.
+
+**Novo no [Hypervision](#hypervision)** — diga `Quando aparecer “Download concluído”, abra a pasta Downloads`. Confira a condição e a tarefa, depois clique em **Observar e agir**. O Hyperdive espera em silêncio e executa o pedido uma vez.
 
 O modelo pode procurar aplicativos, janelas, documentos, pastas e controles fora da área visível. Quando uma busca falha, ele pode alterar o termo ou a pasta e conferir a janela aberta. Pedidos simples também têm atalhos locais.
 
@@ -10,7 +12,7 @@ Este guia usa Windows de 64 bits, Python 3.11 e uma conta do ChatGPT com acesso 
 
 ### 1. Baixe o Hyperdive e o Python
 
-1. [Baixe o Hyperdive 1.3 em ZIP](https://github.com/s0m3th1ng0m0r1aaa-bot/Hyperdive/archive/refs/tags/v1.3.0.zip) e use **Extrair tudo** no Explorador.
+1. [Baixe o Hyperdive 1.3.1 em ZIP](https://github.com/s0m3th1ng0m0r1aaa-bot/Hyperdive/archive/refs/tags/v1.3.1.zip) e use **Extrair tudo** no Explorador.
 2. Instale o [Python 3.11 para Windows](https://www.python.org/downloads/release/python-3119/) pelo **Windows installer (64-bit)**. Mantenha o Python Launcher selecionado.
 3. Entre na pasta extraída que contém `painel.py` e `requirements.txt`. Clique na barra de endereço do Explorador, digite `powershell` e pressione Enter.
 4. Execute os comandos abaixo, um por vez. O primeiro deve mostrar `Python 3.11.x`.
@@ -88,13 +90,24 @@ O Hyperdive lê o monitor inteiro onde está a janela ativa. A transmissão WebR
 
 ## Hypervision
 
-Abra **+ → Hypervision** ou digite `hypervision: avise quando aparecer “Download concluído”`. Confira as fontes e clique em **Observar**. O monitor inteiro acompanha a sessão. Marque até três janelas para acompanhá-las mesmo quando cobertas. A primeira marcada define o monitor e o processo do jogo.
+Para executar uma tarefa quando algo acontecer, digite o pedido na barra. O Hypervision separa a condição e a ação para você conferir. Também é possível preencher os dois campos em **+ → Hypervision**.
+
+| Pedido | O que acontece |
+| --- | --- |
+| `Quando aparecer “Download concluído”, abra a pasta Downloads` | Procura o texto e inicia a abertura da pasta. |
+| `Assim que o botão ficar verde, clique em Continuar` | A IA verifica a cena. O controlador localiza o botão na tela atual. |
+| `Quando o jogo fechar, abra a calculadora` | Acompanha o processo selecionado até ele sair, inclusive em um fechamento normal. |
+| `Quando o jogo crashar, abra o Bloco de Notas` | Exige registro de falha do processo no Windows. Um código de saída isolado não basta. |
+
+Clique em **Observar e agir** para executar a tarefa **uma vez**, na primeira detecção, mesmo que a condição já esteja presente. Não é preciso confirmar de novo quando o evento ocorrer. Deixe a ação vazia e clique em **Observar** para receber só o aviso.
+
+Com uma ação, a condição visual é procurada no monitor inteiro por padrão. Se marcar até três janelas, só elas podem disparar a tarefa. A janela onde o evento apareceu pode ser restaurada para receber a ação. O controlador volta a ler o monitor inteiro ao trabalhar e pode enviar a tela ao provedor escolhido. No modo de aviso, a leitura do monitor continua junto com as janelas marcadas. Para acompanhar a saída de um processo, marque primeiro o programa desejado.
 
 - **Texto entre aspas** usa OCR local e rótulos de acessibilidade. Janelas minimizadas podem parar de desenhar. A observação depende do que o programa continuar fornecendo.
 - **Cenas** usam o provedor selecionado. Quando a imagem muda, ele recebe uma composição do monitor e das janelas disponíveis, no máximo uma consulta a cada 12 segundos. Eventos muito breves podem passar entre amostras.
 - **Crash** pode ser solicitado com “Acompanhe a GPU até o jogo fechar”. Marque primeiro o executável do jogo. O Hypervision registra em memória até 90 amostras de uso de GPU e RAM, códigos de erro visuais recentes e o código de saída. Ao encerrar, cruza esses sinais com os registros do Windows. A análise opcional envia o resumo técnico à IA. Os contadores do sistema aparecem separados dos atribuídos ao processo.
 
-O Hypervision mantém mouse e teclado livres. Para parar, clique no quadrado da barra. **Ctrl + Alt + J** traz a barra para frente. Pressione **F2** com a barra em foco para ler o último relatório.
+Durante a espera, o Hypervision mantém mouse e teclado livres. O quadrado da barra cancela a observação ou a tarefa. **Ctrl + Alt + J** traz a barra para frente. Durante a execução, **Esc** interrompe o controle. Use **F2** com a barra em foco para conferir a detecção e o resultado da tarefa.
 
 ## Controle
 

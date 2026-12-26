@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 import controle as win
 import hv_diagnostics as diag
-from hypervision import Watch, classify, scene
+from hypervision import Watch, Result, classify, scene, split_request, crash_result
 from chatgpt_plan import PlanError
 from painel import Panel
 import ponteiro
@@ -87,6 +87,103 @@ class Passive(unittest.TestCase):
         watch.start(callback)
         self.assertTrue(watch.done.wait(2))
         callback.assert_not_called()
+
+
+class Trigger(unittest.TestCase):
+    def test_user_command_split_preserves_literals(self):
+        self.assertEqual(split_request('Quando aparecer “OK, agora”, então clique em "Próximo"'),
+                         ('Quando aparecer “OK, agora”', 'clique em "Próximo"'))
+        self.assertEqual(split_request("Assim que aparecer 'Verde' abra o Paint"),
+                         ("Assim que aparecer 'Verde'", 'abra o Paint'))
+        self.assertEqual(split_request('Quando terminar, me avise')[1], '')
+        self.assertEqual(split_request('Abra a calculadora quando o jogo fechar'),
+                         ('quando o jogo fechar', 'Abra a calculadora'))
+        self.assertEqual(split_request('Observe "Pronto -> clique aqui"')[1], '')
+        self.assertEqual(split_request('o jogo fechar → abra o Paint')[1], 'abra o Paint')
+        self.assertEqual(classify('quando “Pronto” desaparecer')[0], 'scene')
+        self.assertEqual(classify('Quando aparecer “Fechar” no jogo')[0], 'text')
+
+    def test_dialog_and_bar(self):
+        from hv_dialog import Setup
+        p = Panel()
+        self.addCleanup(p.close)
+        text = 'quando aparecer “Pronto”, abra a calculadora'
+        with patch.object(p, 'setup_watch') as setup:
+            p.bar.edit.setText(text)
+            p.submit()
+            setup.assert_called_once_with(text)
+        with patch('hv_dialog.choices', return_value=[]):
+            d = Setup(p, text, None, 'Teste')
+            self.addCleanup(d.close)
+            self.assertEqual(d.action.text(), 'abra a calculadora')
+            self.assertEqual(d.goal.text(), 'quando aparecer “Pronto”')
+            self.assertEqual(d.start.text(), 'Observar e agir')
+            d.action.clear()
+            self.assertEqual(d.start.text(), 'Observar')
+            d.goal.setText('quando o jogo fechar')
+            d.action.setText('abra a calculadora')
+            self.assertFalse(d.ai.isChecked())
+            d.ai.click()
+            d.action.setText('abra o Paint')
+            self.assertTrue(d.ai.isChecked())
+
+    def test_only_confirmed_result_runs_user_action_once(self):
+        p = Panel()
+        self.addCleanup(p.close)
+        with patch.object(p, 'start_task') as start:
+            p.watch = Watch('Quando terminar', (), None, None, Mock(), action='abra o Paint')
+            hit = Result('Clique aqui para alterar a tarefa', 'dados', True)
+            p.watch_result(hit)
+            p.watch_result(hit)
+            start.assert_called_once_with('abra o Paint')
+            self.assertIsNone(p.last)
+            p.finished_task('Hyperdive', 'Completo')
+            self.assertIn('Quando terminar', p.last_report[1])
+            self.assertIsNone(p.event_condition)
+
+    def test_error_passive_and_cancelled_never_start(self):
+        p = Panel()
+        self.addCleanup(p.close)
+        with patch.object(p, 'start_task') as start, patch.object(p, 'ask_inline'):
+            for action, hit in [('abra o Paint', False), ('', True)]:
+                p.watch = Watch('Teste', (), None, None, Mock(), action=action)
+                p.watch_result(Result('Mensagem', '', hit))
+            p.watch = Watch('Teste', (), None, None, Mock(), action='abra o Paint')
+            p.jobs.put((p.generation, p.watch_result, Result('Apareceu', '', True), None))
+            p.reset()
+            p.poll()
+            start.assert_not_called()
+
+    def test_only_confirmed_fault_matches_crash(self):
+        game = Mock(pid=1)
+        game.name = 'teste.exe'
+        game.metrics.return_value = 'GPU'
+        for code, records, expected in [(0, [], False), (19, [], False),
+                                        (1, [('related','WER')], False), (1, [('fault','1000')], True)]:
+            result = crash_result(game, code, time.time(), records, [], None, None, failure_only=True)
+            self.assertEqual(result.matched, expected)
+        self.assertTrue(crash_result(game, 0, time.time(), [], [], None, None).matched)
+
+    def test_text_and_scene_bind_to_matching_window(self):
+        targets = [Mock(), Mock()]
+        for t in targets:
+            t.name = 'teste.exe'
+        w = Watch('“Pronto”', targets, None, None, Mock(), action='clique em OK')
+        self.assertIsNone(w.scan([], [('1 · teste.exe','Prontos')], 1))
+        self.assertTrue(w.scan([], [('2 · teste.exe','Pronto')], 2))
+        self.assertIs(w.destination, targets[1])
+        w = Watch('botão verde', targets, None, None, Mock(), action='clique em OK')
+        frames = [(k, Image.new('RGB',(60,80))) for k in w.origins]
+        w.provider.send.side_effect = lambda im, emit, **kw: emit('{"found":true,"source":2,"evidence":"Verde"}')
+        self.assertEqual(w.scan(frames, [], 1), 'Verde')
+        self.assertIs(w.destination, targets[1])
+        w.provider.send.side_effect = lambda im, emit, **kw: emit('{"found":true,"evidence":"x","source":2,"action":"click"}')
+        with self.assertRaises(PlanError):
+            scene(w.provider, w.goal, frames, w.cancel)
+        passive = Watch('sinal verde', targets, None, None, Mock())
+        passive.provider.send.side_effect = lambda im, emit, **kw: emit('{"found":true,"source":1,"evidence":"Monitor"}')
+        self.assertEqual(passive.scan([('Monitor',frames[0][1]), *frames], [], 1), 'Monitor')
+        self.assertIsNone(passive.destination)
 
 
 class Input(unittest.TestCase):

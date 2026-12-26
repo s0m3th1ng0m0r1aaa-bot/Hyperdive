@@ -62,7 +62,7 @@ def region(box):
         return ImageGrab.grab(bbox=box, all_screens=True)
 
 
-def frame_for(box, overlay):
+def frame_for(box, overlay, *, max_size=(1440,1000)):
     im = region(box)
     if blank_frame(im):
         raise win.ControlError("O monitor está sem imagem. Confira se a tela está ativa.")
@@ -71,5 +71,5 @@ def frame_for(box, overlay):
         ImageDraw.Draw(im).rectangle((l-box[0],t-box[1],r-box[0],b-box[1]),fill='#223047')
     if min(im.size)<45 or im.size!=(box[2]-box[0],box[3]-box[1]):
         raise win.ControlError("A janela mudou durante a captura.")
-    im.thumbnail((1440,1000),Image.Resampling.BILINEAR)
+    im.thumbnail(max_size,Image.Resampling.BILINEAR)
     return im,box
