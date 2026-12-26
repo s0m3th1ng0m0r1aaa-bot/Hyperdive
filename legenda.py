@@ -100,6 +100,8 @@ class FloatingReply(QWidget):
         self.setFixedWidth(width)
         self.caption.setFixedWidth(width)
         self.caption.setText(q.text)
+        self.box.setVisible(not q.diagnostic)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, q.diagnostic)
         self.box.setFixedWidth(min(404,width))
         self.send.hide()
         for option in (('Entendi',) if q.diagnostic else q.options):

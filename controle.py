@@ -191,38 +191,31 @@ def guard(hwnd,process):
         raise ControlError('A janela ativa mudou. Ação interrompida.')
     if down(27) or any(down(v) for v in (16,17,18,91,92)):
         raise ControlError('Ação interrompida pelo teclado.')
-class LastInput(c.Structure):
-    _fields_ = [('size', w.UINT), ('tick', w.DWORD)]
 
 
-def input_stamp():
-    # Only timing and pointer position. No key contents or global keyboard hook.
-    info = LastInput(c.sizeof(LastInput), 0)
-    if not user.GetLastInputInfo(c.byref(info)):
-        raise ControlError('O Windows não informou a atividade do usuário.')
-    return info.tick, pos()
+virtual_pointer = None
 
 
-own_input = None
-own_drag = False
-
-
-def move(x,y):
-    global own_input
-    ok = user.SetCursorPos(x,y)
-    if ok:
-        own_input = input_stamp()
-    return ok
+def move(x, y):
+    if user.SetCursorPos(x, y):
+        return True
+    # Some desktops reject SetCursorPos. Try one absolute move across the
+    # virtual desktop, leaving any application-imposed clipping in place.
+    left, top, width, height = (user.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+    if not (left <= x < left+width and top <= y < top+height):
+        raise ControlError('O ponto está fora dos monitores disponíveis.')
+    dx = int((x-left+.5)*65536/width)
+    dy = int((y-top+.5)*65536/height)
+    packet = INPUT(0, EVENT(mouse=MOUSE(dx, dy, 0, 0x8000 | 0x4000 | 1, 0, 0)))
+    send([packet])
+    if pos() != (x, y):
+        raise ControlError('O cursor ficou preso fora do ponto indicado. Libere o mouse no aplicativo.')
+    return True
 
 
 def send(events):
-    global own_input, own_drag
     array=(INPUT*len(events))(*events)
     n=user.SendInput(len(array),array,c.sizeof(INPUT))
-    own_input = input_stamp()
-    for event in events[:n]:
-        if event.kind == 0 and event.data.mouse.flags in (2,4):
-            own_drag = event.data.mouse.flags == 2
     if n!=len(array):
         releases=[e for e in events[n:] if (e.kind==1 and e.data.key.flags&2) or (e.kind==0 and e.data.mouse.flags in (4,16))]
         if releases:user.SendInput(len(releases),(INPUT*len(releases))(*releases),c.sizeof(INPUT))
@@ -241,6 +234,13 @@ def steps(action,destination,*,rapid=False,editor=None):
             raise ControlError('O campo de edição mudou. Ação interrompida.')
         if action.point and rect(hwnd)!=box:raise ControlError('A janela mudou de posição.')
     check()
+    if virtual_pointer is not None:
+        import entrada_virtual
+        if action.kind in ('key','type'):
+            yield from entrada_virtual.keyboard(action, hwnd, process, check)
+        else:
+            yield from entrada_virtual.mouse(action, hwnd, box, virtual_pointer, check)
+        return
     if action.kind=='type':
         # Some Windows editors coalesce adjacent VK_PACKET events into the
         # last digit. Yield to the message loop between Unicode characters.
@@ -260,7 +260,7 @@ def steps(action,destination,*,rapid=False,editor=None):
         l,t,r,b=box
         point=((l+r)//2,(t+b)//2)
         if at(point)!=hwnd:raise ControlError('A janela de destino está coberta.')
-        if not move(*point):raise ControlError('Não consegui posicionar o cursor.')
+        move(*point)
         yield 14 if rapid else 60
         check()
         if at(pos())!=hwnd:raise ControlError('O cursor mudou de janela.')
@@ -274,7 +274,7 @@ def steps(action,destination,*,rapid=False,editor=None):
                 t=i/n
                 t=t*t*(3-2*t)
                 x,y=[round(a+(b-a)*t) for a,b in zip(start,end)]
-                if not move(x,y):raise ControlError('Movimento indisponível.')
+                move(x,y)
                 yield (settle if i==n else 5) if rapid else 14
         start=pos()
         distance=max(abs(x-y) for x,y in zip(action.point,start))

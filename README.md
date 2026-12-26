@@ -84,7 +84,21 @@ O assistente pode clicar e digitar sem confirmação a cada etapa. Acompanhe a e
 
 O Hyperdive lê o monitor inteiro onde está a janela ativa. A transmissão WebRTC em H.264 ocorre no PC. O GPT recebe imagens selecionadas para tomar decisões. O menu **+** permite conferir o monitor e alternar entre vídeo e captura direta.
 
-Ao detectar uso do mouse ou teclado, o Hyperdive devolve o ponteiro e mantém a tarefa aberta. Depois de pelo menos 1,25 segundo sem atividade, verifica a estabilidade da tela, tenta voltar à janela da tarefa e avalia um novo quadro. **Ctrl + Alt + J** permite ajustar o pedido durante a execução.
+**Ctrl + Alt + J** permite ajustar o pedido durante a execução.
+
+## Hypervision
+
+Abra **+ → Hypervision** ou digite `hypervision: avise quando aparecer “Download concluído”`. Confira as fontes e clique em **Observar**. O monitor inteiro acompanha a sessão. Marque até três janelas para acompanhá-las mesmo quando cobertas. A primeira marcada define o monitor e o processo do jogo.
+
+- **Texto entre aspas** usa OCR local e rótulos de acessibilidade. Janelas minimizadas podem parar de desenhar. A observação depende do que o programa continuar fornecendo.
+- **Cenas** usam o provedor selecionado. Quando a imagem muda, ele recebe uma composição do monitor e das janelas disponíveis, no máximo uma consulta a cada 12 segundos. Eventos muito breves podem passar entre amostras.
+- **Crash** pode ser solicitado com “Acompanhe a GPU até o jogo fechar”. Marque primeiro o executável do jogo. O Hypervision registra em memória até 90 amostras de uso de GPU e RAM, códigos de erro visuais recentes e o código de saída. Ao encerrar, cruza esses sinais com os registros do Windows. A análise opcional envia o resumo técnico à IA. Os contadores do sistema aparecem separados dos atribuídos ao processo.
+
+O Hypervision mantém mouse e teclado livres. Para parar, clique no quadrado da barra. **Ctrl + Alt + J** traz a barra para frente. Pressione **F2** com a barra em foco para ler o último relatório.
+
+## Controle
+
+Em **+ → Mouse e teclado virtuais**, o ponteiro do Hyperdive aponta e envia cliques e caracteres à janela escolhida. Atalhos com modificadores podem usar o teclado do sistema. Aplicativos com entrada exclusiva ou privilégios elevados podem recusar mensagens virtuais. Desmarque a opção para usar o ponteiro físico. **Esc** cancela o controle e **Ctrl + Alt + J** permite ajustar o pedido.
 
 ## Testes do controlador
 

@@ -51,6 +51,8 @@ class Operation:
 def parse(text):
     raw=text.strip()
     label=win.fold(raw).strip(' .!').removeprefix('por favor, ').removeprefix('por favor ')
+    if re.fullmatch(r'(?:abra|abre|abrir|mostre|mostrar|va|ir|acesse|acessar)\b[^,;?!]{0,85}\b(?:memoria virtual|paginacao(?: de memoria(?: virtual)?)?|pagefile)(?: do windows)?',label):
+        return Operation('pagefile', None)
     for key,pattern in SWITCH.items():
         if re.fullmatch(pattern,label):
             return Operation('key',key)
@@ -164,9 +166,11 @@ def taskbar(panel,name,click):
     if not bar:raise win.ControlError('A barra de tarefas não está disponível.')
     l,t,r,b=win.rect(bar)
     width,height=win.user.GetSystemMetrics(0),win.user.GetSystemMetrics(1)
-    if not panel.pointer.guard:panel.pointer.start()
+    if not panel.pointer.active:panel.pointer.start()
     if min(r,width)-max(l,0)<8 or min(b,height)-max(t,0)<8:
         edge=(min(max((l+r)//2,0),width-1),min(max((t+b)//2,0),height-1))
+        if panel.pointer.virtual:
+            raise win.ControlError('Mostre a barra de tarefas para apontar o ícone.')
         win.move(*edge)
         yield 350
     for attempt in range(4):
@@ -175,6 +179,16 @@ def taskbar(panel,name,click):
         yield 130
     point=choose_button(buttons,name)
     if not point:raise win.ControlError('Não encontrei um único ícone para “'+name+'” na barra de tarefas.')
+    if panel.pointer.virtual:
+        target = win.target(bar)
+        def check_bar():
+            if win.target(bar) != target or win.down(27):
+                raise win.ControlError('A barra de tarefas mudou.')
+        import entrada_virtual
+        yield from entrada_virtual.mouse(win.Action('click' if click else 'move',point=point),
+                                        bar, target[2], panel.pointer, check_bar)
+        yield 340 if click else 15
+        return
     start=win.pos()
     for i in range(1,7):
         if win.down(1) or win.down(2):raise win.ControlError('Mouse em uso.')
@@ -268,12 +282,78 @@ def launch_path(panel,path,link=None):
     raise win.ControlError('Não consegui confirmar a janela de '+path.stem+'.')
 
 
+def open_pagefile():
+    """Navigate to the Windows paging dialog. Never edit or apply settings."""
+    import win32gui
+    import win32process
+    import win32con
+    import psutil
+
+    def dialogs():
+        found = []
+        def visit(h, _):
+            if not win32gui.IsWindowVisible(h) or win32gui.GetClassName(h) != '#32770':
+                return
+            try:
+                pid = win32process.GetWindowThreadProcessId(h)[1]
+                path = psutil.Process(pid).exe()
+                if os.path.normcase(path) == os.path.normcase(executable):
+                    found.append(h)
+            except (psutil.Error, win32gui.error):
+                return
+        win32gui.EnumWindows(visit, None)
+        return found
+
+    executable = str(Path(os.environ['WINDIR'])/'System32'/'SystemPropertiesPerformance.exe')
+    launched = pressed = False
+    for attempt in range(60):
+        if win.down(27):
+            raise win.ControlError('Cancelado.')
+        windows = dialogs()
+        for h in windows:
+            if win.fold(win.title(h)) in ('memoria virtual', 'virtual memory'):
+                win.user.SetForegroundWindow(h)
+                return 'Memória Virtual aberta.'
+        if not pressed:
+            for h in windows:
+                if win.fold(win.title(h)) not in ('opcoes de desempenho','performance options'):
+                    continue
+                buttons = []
+                def inspect(child, _):
+                    if (win32gui.IsWindowVisible(child) and win32gui.GetClassName(child)=='Button'
+                            and win32gui.GetDlgCtrlID(child)==201
+                            and win.fold(win.title(child)).replace('&','').rstrip('.…') in ('alterar','change')):
+                        buttons.append(child)
+                win32gui.EnumChildWindows(h, inspect, None)
+                if len(buttons)==1 and win32gui.IsWindowEnabled(buttons[0]):
+                    win.user.SetForegroundWindow(h)
+                    try:
+                        win32gui.PostMessage(buttons[0],win32con.BM_CLICK,0,0)
+                    except win32gui.error as error:
+                        if error.winerror != 5:
+                            raise win.ControlError('O Windows recusou a abertura do diálogo de paginação.') from error
+                        return Question('Memória virtual está em Avançado. O Windows exige um clique seu em Alterar…', (), None, diagnostic=True)
+                    pressed = True
+                    break
+            if not pressed and not launched:
+                try:
+                    os.startfile(executable,arguments='/pagefile')
+                except OSError as error:
+                    raise win.ControlError('O Windows não abriu Opções de Desempenho.') from error
+                launched = True
+        yield 100
+    raise win.ControlError('Em Opções de Desempenho, abra Avançado e clique em Alterar na seção Memória virtual.')
+
+
 def run(panel,items,previous):
     message='Concluído'
     for index,item in enumerate(items):
         if win.down(27):raise win.ControlError('Cancelado.')
         kind,value=item.kind,item.value
-        if kind=='launcher':
+        if kind=='pagefile':
+            message = yield from open_pagefile()
+            if isinstance(message, Question):return message
+        elif kind=='launcher':
             path=yield from open_program(panel,value)
             message=f'Aplicativo aberto · {path}'
         elif kind in ('folder','files'):
@@ -308,7 +388,7 @@ def run(panel,items,previous):
             os.startfile(str(Path(os.environ['WINDIR'])/'System32'/value))
             yield from wait_for_app(before)
         elif kind=='site':
-            if not panel.pointer.guard:panel.pointer.start()
+            if not panel.pointer.active:panel.pointer.start()
             yield from navegador.navigate(value,previous)
         elif kind in ('taskbar','point'):
             yield from taskbar(panel,value,kind=='taskbar')
@@ -321,7 +401,10 @@ def run(panel,items,previous):
                 allowed(h)
                 win.guard(h,win.pid(h))
             if kind=='key':
-                yield from hotkey(value)
+                if panel.pointer.virtual and not global_key:
+                    yield from win.steps(win.Action('key',value),win.target(h),rapid=True)
+                else:
+                    yield from hotkey(value)
             else:
                 yield from win.steps(win.Action('type',value),win.target(h),rapid=True)
         h=win.foreground()

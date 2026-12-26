@@ -11,7 +11,6 @@ from visual import QTimer,Qt
 from rtc_video import MAX_AGE
 from PIL import Image, ImageChops, ImageStat
 from captura import RESTRICTED, allowed, frame_for, monitor_of
-from atividade import Activity
 
 KEYS={'tab','shift+tab','enter','espaco','cima','baixo','esquerda','direita','home','end',
       'pagedown','pageup','ctrl+a','ctrl+f','ctrl+z','ctrl+b','ctrl+n','alt+esquerda'}
@@ -164,7 +163,6 @@ class Live:
         self.panel=panel;self.goal=goal
         self.hwnd=hwnd;self.owner=win.pid(hwnd)
         self.monitor=monitor_of(hwnd) if hwnd else None
-        self.activity = None
         self.model=model or ChatGPTPlan()
         self.early=early
         self.first_kind=primeira.selector(goal) if early and hwnd else None
@@ -233,7 +231,6 @@ class Live:
         except (AttributeError,OSError):pass
 
     def begin(self):
-        self.activity = Activity()
         if self.hwnd and win.foreground()!=self.hwnd and not user.SetForegroundWindow(self.hwnd):
             raise win.ControlError('Não consegui ativar o destino.')
         handle=int(self.panel.winId())
@@ -277,8 +274,6 @@ class Live:
         actions = "ação" if self.actions == 1 else "ações"
         turns = "consulta" if self.calls == 1 else "consultas"
         info = f"{self.actions} {actions} · {self.calls} {turns} · {time.perf_counter()-self.start:.2f} s"
-        if self.activity and self.activity.interactions:
-            info += f"\nPausas por atividade · {self.activity.interactions} · {self.activity.duration:.1f} s"
         if self.first_ms is not None:
             info+='\nPrimeira decisão do Terra em '+str(self.first_ms)+' ms'
         if self.video:
@@ -397,7 +392,6 @@ class Live:
         self.label('Conferindo plano')
         return True
     def ask(self):
-        if self.yield_control(time.perf_counter()):return
         if self.reuse_plan():
             if self.early:self.early.close()
             return
@@ -489,7 +483,6 @@ class Live:
             self.finish_local=False
             self.local_limit=0
         self.question=None
-        if self.activity:self.activity = Activity()
         self.after = time.perf_counter()
         self.due=self.after+.15
         self.label('Retomando')
@@ -699,58 +692,12 @@ class Live:
         self.due=time.perf_counter()
         self.label('Conferindo')
 
-    def yield_control(self, now):
-        gate = self.activity
-        if not gate:
-            return False
-        was_paused = gate.paused_at is not None
-        busy = gate.busy(now)
-        if not was_paused and busy:
-            # Stop even halfway through a gesture. Closing a drag releases the button.
-            self.precision(False)
-            self.pause_video()
-            if self.packet is not None:
-                self.packet.close()
-                self.packet = None
-            if self.local_job:
-                self.local_job.cancel()
-            self.ignore_pending = self.pending is not None
-            self.follow = self.follow_image = self.latest = self.memo = None
-            self.local_job = self.local_frame = self.editor = None
-            self.local_limit = 0
-            self.after_action = self.first_kind = None
-            self.changing_window = self.finish_local = self.remote_route = False
-            self.route.clear()
-            self.discovery.hits.clear()
-            self.panel.last_plan = None
-            self.panel.yield_pointer()
-            self.label('Aguardando você')
-        if busy:
-            return True
-        if not was_paused:
-            return False
-        target = (self.hwnd, self.owner) if self.hwnd else None
-        if target and (win.pid(self.hwnd) != self.owner or not user.IsWindow(self.hwnd)):
-            # The user closed the original program. Re-discover it from scratch.
-            self.hwnd = self.owner = self.monitor = target = None
-        if not gate.stable(now, target, self.monitor):
-            return True
-        self.history.append('O usuário usou o PC. O último passo pode ter sido parcial. '
-                            'Confira o quadro atual antes de agir. Preserve as mudanças do usuário. '
-                            'Não repita cliques nem texto já inserido. Se já terminou, responda done.')
-        self.panel.resume_pointer()
-        self.due = self.after = time.perf_counter()
-        self.label('Retomando')
-        return True
-
     def cycle(self):
         try:
             if self.cancel.is_set():return
             if win.down(27):self.panel.reset();return
             now=time.perf_counter()
-            if not self.question and (not self.steer or self.packet is not None) and self.yield_control(now):return
-            paused = self.activity.duration if self.activity else 0
-            if now-self.start-paused>LIMIT_SECONDS:raise win.ControlError('Fim dos cinco minutos de controle.')
+            if now-self.start>LIMIT_SECONDS:raise win.ControlError('Fim dos cinco minutos de controle.')
             if self.question or now<self.start+.012:return
             if self.packet is not None:
                 if now<self.due:return

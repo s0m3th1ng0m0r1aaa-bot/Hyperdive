@@ -104,46 +104,13 @@ class Session(unittest.TestCase):
         self.live.start-=1
         self.live.latest=(image(),box,self.h,50)
     def tearDown(self):self.p.close()
-    def test_manual_input_discards_old_reply(self):
-        from atividade import Activity
-        with patch.object(win,'input_stamp',return_value=(123,(1,2))) as stamp:
-            gate=self.live.activity=Activity()
-            self.live.pending=self.live.latest
-            self.live.answers.put(('{"action":"click","label":"OK","x":200,"y":300}',None))
-            stamp.return_value=(125,(4,5))
-            with patch.object(win,'steps') as steps,patch.object(self.live,'acquire',return_value=False):
-                self.live.cycle()
-                self.assertIsNotNone(gate.paused_at)
-                self.assertTrue(self.p.running)
-                self.assertTrue(self.live.ignore_pending)
-                with patch('captura.allowed'),patch('captura.monitor_of',return_value=box),patch('captura.region',return_value=image()):
-                    gate.paused_at-=310
-                    gate.last_input-=310
-                    gate.next_sample=0
-                    self.live.cycle()
-                    self.assertIsNotNone(gate.paused_at)
-                    gate.next_sample=0
-                    self.live.cycle()
-                    self.live.cycle()
-                self.assertTrue(self.p.running)
-                self.assertIsNone(gate.paused_at)
-                self.assertGreater(gate.duration,300)
-                self.assertTrue(self.live.answers.empty())
-                steps.assert_not_called()
-
-    def test_own_input_and_keyboard_activity(self):
-        from atividade import Activity,quiet
-        with patch.object(win,'input_stamp',return_value=(1,(3,4))) as stamp:
-            gate=Activity()
-            stamp.return_value=(2,(4,5))
-            with patch.object(win,'own_input',stamp.return_value):
-                self.assertFalse(gate.busy(1))
-                stamp.return_value=(3,(4,5))
-                self.assertTrue(gate.busy(2))
-            with patch.object(win,'down',side_effect=lambda key:key==1):
-                self.assertTrue(gate.busy(3))
-                self.assertEqual(gate.last_input,3)
-        self.assertFalse(quiet(Image.new('L',(96,60)),Image.new('L',(96,60),255)))
+    def test_physical_mouse_does_not_pause_visual_session(self):
+        self.live.pending=self.live.latest
+        self.live.answers.put(('{"action":"wait"}',None))
+        with patch.object(win,'down',side_effect=lambda v:v==1),patch.object(self.live,'capture'):
+            self.live.cycle()
+        self.assertTrue(self.p.running)
+        self.assertEqual(self.live.history[-1],'wait')
 
     def test_blank_monitor_blocks_input(self):
         with patch.object(win,'rect',return_value=box),patch('captura.region',return_value=Image.new('RGB',(400,200))),self.assertRaises(win.ControlError):

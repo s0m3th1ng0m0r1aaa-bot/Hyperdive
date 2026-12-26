@@ -41,6 +41,7 @@ def run():
     app=QApplication([])
     app.setQuitOnLastWindowClosed(False)
     p=Panel()
+    p.pointer.virtual=False  # Exercise the physical fallback and verify actual cursor positions.
     before=win.pos()
     out=[]
     def wait(cond,timeout=3):

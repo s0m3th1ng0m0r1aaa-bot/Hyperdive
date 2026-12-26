@@ -28,8 +28,8 @@ def monitor_of(h):
     r=mi.monitor
     return (r.left,r.top,r.right,r.bottom)
 
-def allowed(h):
-    if not h or win.pid(h)==os.getpid() or user.IsIconic(h) or not user.IsWindowVisible(h):
+def allowed(h, *, minimized=False):
+    if not h or win.pid(h)==os.getpid() or (user.IsIconic(h) and not minimized) or not user.IsWindowVisible(h):
         raise win.ControlError('Selecione a janela que deseja controlar e abra a barra novamente.')
     name=c.create_unicode_buffer(128)
     user.GetClassNameW(h,name,128)

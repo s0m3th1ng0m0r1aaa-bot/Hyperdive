@@ -4,7 +4,6 @@ from ponteiro import Pointer
 import rapido,primeira,Integracoes,navegador,sistema
 from rtc_video import Video
 from captura import monitor_of
-from atividade import Activity
 from terra import Live,Question,allowed,MODEL,MAX_CALLS,frame_for
 from bridge import prepare,MAX_BYTES
 from diagnostic_input import watch
@@ -17,7 +16,7 @@ from queue import Queue,Empty
 
 NAMES={'click':'Clique','double':'Clique duplo','right':'Clique direito','move':'Mover cursor',
        'drag':'Arrastar','scroll':'Rolar','type':'Digitar','key':'Pressionar'}
-HELP=('Hyperdive 1.2 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Mova o mouse ou digite para pausar. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
+HELP=('Hyperdive 1.2 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nUse + → Hypervision para observar. Ctrl + Alt + J traz a barra de volta.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
       '• Digite Olá, João!\n• Clique  (marque o ponto na tela)\n• Clique duplo em 420, 300\n'
       '• Clique direito\n• Mova para 540, 300\n• Arraste de 250, 180 até 450, 300\n'
       '• Procure e abra o arquivo notas.txt em Documentos\n• Clique no Edge na barra de tarefas\n'
@@ -40,6 +39,10 @@ class Panel(QWidget):
         super().__init__(None,FLAGS)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle('Hyperdive')
+        icon = Path(os.environ.get('LOCALAPPDATA',''))/'Hyperdive'/'skydive.ico'
+        if icon.is_file():
+            from PySide6.QtGui import QIcon
+            self.setWindowIcon(QIcon(str(icon)))
         self.provider=None
         rapido.warmup()
         self.early=None
@@ -49,6 +52,7 @@ class Panel(QWidget):
         self.last_plan=None
         self.last_report=None
         self.live=None
+        self.watch = None
         self.inline=False
         self.home=None
         self.pin=Pin(self)
@@ -147,6 +151,11 @@ class Panel(QWidget):
             if msg.message==0x0312 and msg.wParam==49 and self.hotkey:
                 if self.inline:
                     self.bubble.activateWindow();self.bubble.edit.setFocus()
+                elif self.watch:
+                    self.show()
+                    self.raise_()
+                    self.activateWindow()
+                    self.bar.edit.setToolTip(self.watch.state + ' · Esc encerra')
                 elif self.live:self.live.interrupt_for_guidance()
                 elif not self.picker and not self.running:
                     self.track()
@@ -162,8 +171,10 @@ class Panel(QWidget):
         if h and win.pid(h)!=os.getpid() and win.user.IsWindowVisible(h):
             self.last=(h,win.pid(h))
     def poll(self):
-        if self.running and win.down(27):
+        if self.running and not self.watch and win.down(27):
             self.reset();return
+        if self.watch:
+            self.bar.edit.setToolTip(self.watch.state + ' · Ctrl + Alt + J para voltar')
         if not self.running and self.card.isHidden() and not self.picker:self.track()
         try:g,fn,result,error=self.jobs.get_nowait()
         except Empty:return
@@ -235,8 +246,6 @@ class Panel(QWidget):
     def enterEvent(self,e):self.closebtn.setVisible(not self.running);self.clip_panel();self.update()
     def leaveEvent(self,e):self.closebtn.hide();self.clip_panel();self.update()
     def busy(self,value,label=''):
-        self.local_activity = Activity() if value and not self.live else None
-        self.local_target = None
         self.running=value
         self.bar.alert=False
         if value and not self.running_flag.isAttached():self.running_flag.create(1)
@@ -255,15 +264,6 @@ class Panel(QWidget):
             self.progress(self.live.goal)
         self.bar.sync()
         self.display()
-
-    def yield_pointer(self):
-        self.restore_pointer = bool(self.pointer.guard)
-        self.pointer.stop()
-        self.bar.edit.setPlaceholderText('Aguardando você…')
-
-    def resume_pointer(self):
-        if self.restore_pointer:self.pointer.start()
-        self.bar.edit.setPlaceholderText('Control device')
 
     def progress(self,text):
         if self.running and not self.inline:
@@ -285,7 +285,9 @@ class Panel(QWidget):
         return f'{scope}  ·  Monitor inteiro  ·  Esc para parar  ·  F2 resultado'
 
     def report(self):
-        if not self.running and self.last_report:self.details(*self.last_report)
+        if not self.running and self.last_report:
+            self.clear_inline()
+            self.details(*self.last_report)
 
     def ask_inline(self,q):
         self.notice.hide()
@@ -322,8 +324,6 @@ class Panel(QWidget):
         if not self.inline or not text.strip():return
         if self.action_task is not None:
             self.clear_inline()
-            self.local_activity=Activity()
-            self.local_target=None
             self.advance(text.strip())
             return
         if not self.live:return
@@ -334,6 +334,10 @@ class Panel(QWidget):
             self.pointer.start()
         except Exception as e:self.problem(e)
     def reset(self,*,keep_prepared=False):
+        if self.watch:
+            self.watch.stop()
+            self.watch = None
+            self.bar.edit.setToolTip(self.hint())
         if self.live is not None:
             self.live.stop()
             self.live=None
@@ -417,6 +421,12 @@ class Panel(QWidget):
         m=QMenu(self)
         m.setStyleSheet('QMenu{background:#fafbff;color:#222833;border:1px solid #bec8d7;padding:6px;} QMenu::item{padding:7px 20px;} QMenu::item:selected{background:#e0e8f4;border-radius:6px;} QMenu::separator{height:1px;background:#d8dde5;margin:4px;}')
         m.setFont(font(13))
+        m.addAction('Hypervision…', lambda:self.setup_watch(self.bar.edit.text().strip()))
+        virtual = m.addAction('Mouse e teclado virtuais')
+        virtual.setCheckable(True)
+        virtual.setChecked(self.pointer.virtual)
+        virtual.toggled.connect(lambda on:setattr(self.pointer, 'virtual', on))
+        m.addSeparator()
         streaming = m.addAction('Vídeo em tempo real · WebRTC')
         streaming.setCheckable(True)
         streaming.setChecked(self.use_video)
@@ -440,6 +450,38 @@ class Panel(QWidget):
             else:m.addAction(name,fn)
         m.exec(self.bar.mapToGlobal(self.bar.rect().bottomLeft()))
         m.deleteLater()
+    def setup_watch(self, goal):
+        from hv_dialog import Setup
+        previous = self.last
+        self.reset()
+        provider = self.provider.name if self.provider else 'GPT-6.1 Terra'
+        dialog = Setup(self, goal, previous, provider)
+        try:
+            if dialog.exec():
+                self.begin_watch(dialog.goal.text().strip(), dialog.targets,
+                                 previous, dialog.ai.isChecked())
+        finally:
+            dialog.deleteLater()
+
+    def begin_watch(self, goal, targets, previous, enrich):
+        from hypervision import Watch
+        self.reset()
+        anchor = targets[0].hwnd if targets else previous[0] if previous else int(self.winId())
+        box = monitor_of(anchor)
+        self.busy(True, 'Hypervision')
+        handle = int(self.winId())
+        generation = self.generation
+        self.watch = Watch(goal, tuple(targets), box, (handle, win.rect(handle)),
+                           self.provider or ChatGPTPlan(), enrich=enrich)
+        self.watch.start(lambda result:self.jobs.put(
+            (generation, self.watch_result, result, None)))
+
+    def watch_result(self, result):
+        self.reset()
+        self.finished_task('Hypervision', result.message, result.detail)
+        self.bubble.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.ask_inline(Question(result.message[:360], (), None, diagnostic=True))
+
     def select_video(self, enabled):
         if self.running:
             return
@@ -493,6 +535,7 @@ class Panel(QWidget):
         self.reset()
         self.busy(True,'Control device')
         self.system_goal=goal if len(items)==1 else None
+        if self.pointer.virtual:self.pointer.start()
         self.action_task=sistema.run(self,items,previous)
         self.schedule(15)
         return True
@@ -644,31 +687,17 @@ class Panel(QWidget):
         QTimer.singleShot(ms,lambda:self.advance() if self.generation==g else None)
     def advance(self,answer=None):
         try:
-            gate = self.local_activity
-            if gate:
-                now = time.perf_counter()
-                paused = gate.paused_at is not None
-                busy = gate.busy(now)
-                if busy and not paused:
-                    if win.own_drag:
-                        self.action_task.close()
-                        self.action_task=None
-                        raise win.ControlError('Arraste liberado para você.')
-                    self.yield_pointer()
-                if busy or (paused and not gate.stable(now,self.local_target,None)):
-                    g=self.generation
-                    QTimer.singleShot(25,lambda:self.advance(answer) if self.generation==g else None)
-                    return
-                if paused:self.resume_pointer()
-                h=win.foreground()
-                self.local_target = (h,win.pid(h)) if h and win.pid(h)!=os.getpid() else None
             step=self.action_task.send(answer)
             if isinstance(step,Question):
                 self.ask_inline(step)
             else:self.schedule(step)
         except StopIteration as completed:
             self.reset()
-            self.finished_task('Hyperdive',completed.value or 'Concluído')
+            if isinstance(completed.value, Question):
+                self.finished_task('Hyperdive', completed.value.text)
+                self.ask_inline(completed.value)
+            else:
+                self.finished_task('Hyperdive',completed.value or 'Concluído')
         except sistema.NoMatch as error:
             if not self.system_goal:
                 self.problem(error)
@@ -683,6 +712,10 @@ class Panel(QWidget):
         if self.running:self.reset();return
         try:
             text=self.bar.edit.text().strip()
+            request = re.fullmatch(r'hypervision\b\s*:?\s*(.*)', text, re.I)
+            if request:
+                self.setup_watch(request[1].strip())
+                return
             if self.active_image:
                 im,ctx=self.active_image
                 self.analyze(im,text,ctx);return
@@ -745,7 +778,6 @@ def unique_bar():
     return mutex
 
 if __name__=='__main__':
-    from PySide6.QtGui import QIcon
     app=QApplication(sys.argv)
     app.setApplicationName('Hyperdive')
     app.setApplicationVersion('1.2.0')
