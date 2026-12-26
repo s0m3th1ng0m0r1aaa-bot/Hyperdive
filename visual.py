@@ -166,26 +166,16 @@ class Orb(QWidget):
 
 class Picker(QWidget):
     picked=Signal(object)
-    def __init__(self,screen,area):
+    def __init__(self,screen):
         super().__init__(None,FLAGS)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setGeometry(screen.geometry())
-        self.screen_ref=screen
-        self.area=area
-        self.a=self.b=None
+        self.a=None
         self.setCursor(Qt.CrossCursor)
-        self.setMouseTracking(True)
-        self.tip='Arraste para selecionar a área  ·  Esc cancela' if area else 'Marque o ponto  ·  Esc cancela'
+        self.tip='Marque o ponto  ·  Esc cancela'
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(),QColor(19,26,50,48))
-        if self.a and self.b and self.area:
-            box=QRect(self.a,self.b).normalized()
-            p.setCompositionMode(QPainter.CompositionMode_Source)
-            p.fillRect(box,QColor(0,0,0,1))
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-            p.setPen(QPen(QColor('#86d9ff'),2))
-            p.drawRect(box)
+        p.fillRect(self.rect(),QColor(0,0,0,1))  # Hit testing only, no blue tint.
         r=QRectF(self.width()/2-176,16,352,37)
         p.setBrush(QColor('#1b283d'));p.setPen(Qt.NoPen);p.drawRoundedRect(r,18,18)
         p.setPen(Qt.white);p.setFont(font(13,True));p.drawText(r,Qt.AlignCenter,self.tip)
@@ -201,19 +191,8 @@ class Picker(QWidget):
     def mousePressEvent(self,e):
         if e.button()!=Qt.LeftButton:self.finish(None);return
         self.a=e.position().toPoint()
-    def mouseMoveEvent(self,e):
-        if self.a is not None:self.b=e.position().toPoint();self.update()
     def mouseReleaseEvent(self,e):
-        if self.a is None:return
-        if not self.area:self.finish(win.pos());return
-        r=QRect(self.a,e.position().toPoint()).normalized().intersected(self.rect())
-        if min(r.width(),r.height())<16:self.finish(None);return
-        x,y=win.pos()
-        q=e.position()
-        d=self.screen_ref.devicePixelRatio()
-        origin=(round(x+(r.x()-q.x())*d),round(y+(r.y()-q.y())*d))
-        self.finish((self.screen_ref,r,origin,d))
-
+        if self.a is not None:self.finish(win.pos())
 
 
 class Pin(QWidget):

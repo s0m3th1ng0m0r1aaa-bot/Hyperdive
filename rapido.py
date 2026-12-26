@@ -62,6 +62,18 @@ def model_steps(obj,goal):
     plan=[]
     for node in obj['steps']:
         if not isinstance(node,dict):raise win.ControlError('Passo inválido.')
+        if set(node) == {"type"}:
+            text = node["type"]
+            if not isinstance(text, str) or not text.strip() or text not in goal:
+                raise win.ControlError("O texto precisa constar no pedido.")
+            plan.append(Step("type", "type", text))
+            continue
+        if node == {"key": "ctrl+a"}:
+            if (not re.search(r"\b(?:(?:ctrl|control)\s*\+\s*a|selecion\w* tudo)\b", norm(goal))
+                    or re.search(r"\b(nao|nunca|exceto|evite|sem)\b", norm(goal))):
+                raise win.ControlError("A seleção de todo o texto precisa constar no pedido.")
+            plan.append(Step("key", "key", "ctrl+a"))
+            continue
         if set(node)=={'scroll'} and type(node['scroll']) is int and 0<abs(node['scroll'])<=8:
             plan.append(Step('scroll','scroll',str(node['scroll'])));continue
         if set(node)=={'key'} and isinstance(node['key'],str) and node['key'].lower() in ('tab','shift+tab','cima','baixo','esquerda','direita','home','end','pagedown','pageup'):
@@ -76,6 +88,14 @@ def model_steps(obj,goal):
         if kind=='drag' and (not re.search(r'\b(arrast\w*|drag|mov[ae]\w*)\b',norm(goal)) or any(norm(node[k]) not in norm(goal) for k in ('drag','to'))):
             raise win.ControlError('Indique a origem e o destino no pedido.')
         plan.append(Step(kind,node[kind],node.get('text',node.get('to',''))))
+    # A batch with direct typing is confined to one editor.
+    if any(s.kind == "type" or (s.kind == "key" and s.text == "ctrl+a") for s in plan):
+        for i, step in enumerate(plan):
+            if step.kind == "type" or (step.kind == "check" and i == len(plan)-1):
+                continue
+            if step.kind == "key" and step.text == "ctrl+a" and i+1 < len(plan) and plan[i+1].kind == "type":
+                continue
+            raise win.ControlError("Separe a edição das outras ações.")
     return plan
 
 def validate(plan,danger,restricted):
@@ -87,7 +107,7 @@ def validate(plan,danger,restricted):
         if step.kind in ('type','field') and (not step.text or not step.text.isprintable() or len(step.text)>500
                 or re.search(r'(?i)(?:javascript:|powershell|cmd\.exe|file://|data:|[<>]|^[@=]|https?://\S+@)',step.text)):
             raise win.ControlError('O modo rápido só aceita texto comum.')
-        if step.kind=='key' and step.text not in ('tab','shift+tab','cima','baixo','esquerda','direita','home','end','pagedown','pageup','ctrl+f'):
+        if step.kind=='key' and step.text not in ('tab','shift+tab','cima','baixo','esquerda','direita','home','end','pagedown','pageup','ctrl+f','ctrl+a'):
             return []
         if step.kind=='scroll' and not 1<=abs(int(step.text))<=8:return []
     return plan

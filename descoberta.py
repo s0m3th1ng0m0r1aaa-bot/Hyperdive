@@ -17,6 +17,7 @@ import navegador
 INSTRUCTIONS = """O Hyperdive executa as seguintes ações locais JSON no Windows. Escolha-as você mesmo a cada passo.
 Quando o alvo não está na janela, procure antes de desistir, pedir ajuda ou mandar abrir manualmente. Não deduza que um item não existe pela imagem.
 {"action":"find","kind":"app","query":"termo curto"}
+Para abrir um aplicativo pedido pelo usuário, prefira {"action":"find","kind":"app","query":"nome do aplicativo","openIfUnique":true}. Um único nome exato será aberto e conferido. Se não for exato, compare os resultados. Omita openIfUnique para só consultar.
 kind: app (aplicativos e jogos), window (janelas, inclusive minimizadas), file, folder, control (controles acessíveis da janela, mesmo fora da rolagem) ou any.
 Para file/folder, pode incluir "root":"downloads" ou "documentos", "imagens", "videos", "musicas", "desktop", "home" ou o id de uma pasta ou app encontrado. Use parte do nome, extensão ou termos sem verbos. Use o nome local provável. Os resultados incluem data e ficam disponíveis por id nesta tarefa. Tente sinônimos, outra pasta, outro tipo ou um termo mais curto se necessário.
 {"action":"use","id":"r1","mode":"open"} abre um resultado ou ativa sua janela. mode "show" revela a pasta do aplicativo/arquivo ou rola até o controle. mode "click" clica em um controle visível verificado. Nunca invente ids ou caminhos. Após abrir, confira o novo quadro e prossiga com o objetivo original. Não repita uma ação concluída. Se houver ambiguidade real, pergunte com ask.
@@ -241,7 +242,9 @@ def files(kind,query,roots,cancel):
 
 def validate(action):
     if action.get('action')=='find':
-        if set(action)-{'action','kind','query','root'}:raise ValueError('Busca inválida.')
+        if set(action)-{'action','kind','query','root','openIfUnique'}:raise ValueError('Busca inválida.')
+        if 'openIfUnique' in action and (action.get('kind') != 'app' or type(action['openIfUnique']) is not bool):
+            raise ValueError('Abertura automática disponível apenas para um aplicativo exato.')
         if action.get('kind') not in ('window','app','file','folder','control','any'):raise ValueError('Tipo de busca inválido.')
         query=action.get('query')
         if not isinstance(query,str) or not query.isprintable() or len(query)>100 or not instalados.normalize(query):
@@ -319,9 +322,20 @@ class Search:
         if action['action']=='find':
             try:
                 hits,partial=yield from sistema.background(self.find,action,live.hwnd,live.cancel)
-                return self.record(action,hits,partial)
+                observation = self.record(action, hits, partial)
             except (ValueError,OSError,AttributeError):
                 return {'busca':action,'resultados':[],'erro':'Busca indisponível. Tente outra origem ou um termo mais curto.'}
+            if (not action.get("openIfUnique") or partial or len(hits) != 1
+                    or hits[0].kind != "app" or win.fold(hits[0].label) != win.fold(action["query"])):
+                return observation
+            if live.hwnd:
+                win.guard(live.hwnd, live.owner)
+            if live.cancel.is_set():
+                return observation
+            live.pause_video()
+            ref = observation["resultados"][0]["id"]
+            opened = yield from self.perform(live, {"action": "use", "id": ref, "mode": "open"})
+            return {**observation, **opened}
         hit=self.hits.get(action['id'])
         if hit is None:
             return {'erro':'Id desconhecido. Repita a busca e selecione um resultado válido.'}

@@ -111,7 +111,7 @@ class Fast(unittest.TestCase):
         from concurrent.futures import Future
         p=Panel()
         try:
-            with patch('terra.allowed'),patch.object(win,'pid',return_value=1):
+            with patch('terra.monitor_of',return_value=(0,0,170,70)),patch('terra.allowed'),patch.object(win,'pid',return_value=1):
                 live=Live(p,'Clique em Fotos',123)
                 p.live=live
                 current=(Image.new('RGB',(170,70),'blue'),(0,0,170,70),123,1)

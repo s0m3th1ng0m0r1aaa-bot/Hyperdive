@@ -116,6 +116,11 @@ def key_sequence(name):
 if sys.platform=='win32':
     user=c.WinDLL('user32',use_last_error=True)
     for name,rest,args in [
+        ('GetGUIThreadInfo', w.BOOL, [w.DWORD,c.c_void_p]),
+        ('GetWindowLongW', w.LONG, [w.HWND,c.c_int]),
+        ('GetClassNameW', c.c_int, [w.HWND,w.LPWSTR,c.c_int]),
+        ('GetKeyboardLayout', w.HANDLE, [w.DWORD]),
+        ('VkKeyScanExW', c.c_short, [w.WCHAR, w.HANDLE]),
         ('SendInput',w.UINT,[w.UINT,c.POINTER(INPUT),c.c_int]),
         ('RegisterHotKey',w.BOOL,[w.HWND,c.c_int,w.UINT,w.UINT]),('UnregisterHotKey',w.BOOL,[w.HWND,c.c_int]),
         ('GetForegroundWindow',w.HWND,[]),('WindowFromPoint',w.HWND,[w.POINT]),
@@ -128,6 +133,36 @@ if sys.platform=='win32':
         ('MonitorFromPoint',w.HANDLE,[w.POINT,w.DWORD])]:
         fn=getattr(user,name)
         fn.restype,fn.argtypes=rest,args
+
+class GUIThreadInfo(c.Structure):
+    _fields_ = [
+        ("cbSize", w.DWORD), ("flags", w.DWORD),
+        ("active", w.HWND), ("focus", w.HWND), ("capture", w.HWND),
+        ("menu", w.HWND), ("move", w.HWND), ("caret", w.HWND),
+        ("rectangle", w.RECT),
+    ]
+
+
+def focused_editor(hwnd):
+    """Identify a native writable editor without reading its contents."""
+    info = GUIThreadInfo()
+    info.cbSize = c.sizeof(info)
+    thread = user.GetWindowThreadProcessId(hwnd, None)
+    if not thread or not user.GetGUIThreadInfo(thread, c.byref(info)):
+        return None
+    if (info.active != hwnd or not info.focus or info.caret not in (None, info.focus)
+            or (info.flags & ~1) or pid(info.focus) != pid(hwnd)):
+        return None
+    name = c.create_unicode_buffer(128)
+    user.GetClassNameW(info.focus, name, len(name))
+    kind = name.value.casefold()
+    if kind != "edit" and not kind.startswith("richedit"):
+        return None
+    style = user.GetWindowLongW(info.focus, -16)
+    if not style or style & (0x20 | 0x800):  # ES_PASSWORD or ES_READONLY
+        return None
+    return info.focus
+
 
 def foreground():return user.GetForegroundWindow()
 def pid(hwnd):
@@ -156,9 +191,38 @@ def guard(hwnd,process):
         raise ControlError('A janela ativa mudou. Ação interrompida.')
     if down(27) or any(down(v) for v in (16,17,18,91,92)):
         raise ControlError('Ação interrompida pelo teclado.')
+class LastInput(c.Structure):
+    _fields_ = [('size', w.UINT), ('tick', w.DWORD)]
+
+
+def input_stamp():
+    # Only timing and pointer position. No key contents or global keyboard hook.
+    info = LastInput(c.sizeof(LastInput), 0)
+    if not user.GetLastInputInfo(c.byref(info)):
+        raise ControlError('O Windows não informou a atividade do usuário.')
+    return info.tick, pos()
+
+
+own_input = None
+own_drag = False
+
+
+def move(x,y):
+    global own_input
+    ok = user.SetCursorPos(x,y)
+    if ok:
+        own_input = input_stamp()
+    return ok
+
+
 def send(events):
+    global own_input, own_drag
     array=(INPUT*len(events))(*events)
     n=user.SendInput(len(array),array,c.sizeof(INPUT))
+    own_input = input_stamp()
+    for event in events[:n]:
+        if event.kind == 0 and event.data.mouse.flags in (2,4):
+            own_drag = event.data.mouse.flags == 2
     if n!=len(array):
         releases=[e for e in events[n:] if (e.kind==1 and e.data.key.flags&2) or (e.kind==0 and e.data.mouse.flags in (4,16))]
         if releases:user.SendInput(len(releases),(INPUT*len(releases))(*releases),c.sizeof(INPUT))
@@ -168,26 +232,35 @@ def target(hwnd):
         raise ControlError('Selecione primeiro a janela que deseja controlar.')
     return hwnd,pid(hwnd),rect(hwnd)
 
-def steps(action,destination,*,rapid=False):
+def steps(action,destination,*,rapid=False,editor=None):
     """Advance one small input packet per UI tick. Always release a held mouse button."""
     hwnd,process,box=destination
     def check():
         guard(hwnd,process)
+        if editor and focused_editor(hwnd) != editor:
+            raise ControlError('O campo de edição mudou. Ação interrompida.')
         if action.point and rect(hwnd)!=box:raise ControlError('A janela mudou de posição.')
     check()
     if action.kind=='type':
-        size=16 if rapid else 1
-        for i in range(0,len(action.value),size):
+        # Some Windows editors coalesce adjacent VK_PACKET events into the
+        # last digit. Yield to the message loop between Unicode characters.
+        thread = user.GetWindowThreadProcessId(hwnd, None)
+        layout = user.GetKeyboardLayout(thread)
+        for character in action.value:
             check()
-            send(typed(action.value[i:i+size]))
-            yield 6 if rapid else 14
+            # Prefer a physical digit only when this layout maps it directly.
+            if '0' <= character <= '9' and user.VkKeyScanExW(character, layout) == ord(character):
+                send(chord([ord(character)]))
+            else:
+                send(typed(character))
+            yield 5 if rapid else 14
     elif action.kind=='key':
         send(key_sequence(action.value))
     elif action.kind=='scroll':
         l,t,r,b=box
         point=((l+r)//2,(t+b)//2)
         if at(point)!=hwnd:raise ControlError('A janela de destino está coberta.')
-        if not user.SetCursorPos(*point):raise ControlError('Não consegui posicionar o cursor.')
+        if not move(*point):raise ControlError('Não consegui posicionar o cursor.')
         yield 14 if rapid else 60
         check()
         if at(pos())!=hwnd:raise ControlError('O cursor mudou de janela.')
@@ -201,7 +274,7 @@ def steps(action,destination,*,rapid=False):
                 t=i/n
                 t=t*t*(3-2*t)
                 x,y=[round(a+(b-a)*t) for a,b in zip(start,end)]
-                if not user.SetCursorPos(x,y):raise ControlError('Movimento indisponível.')
+                if not move(x,y):raise ControlError('Movimento indisponível.')
                 yield (settle if i==n else 5) if rapid else 14
         start=pos()
         distance=max(abs(x-y) for x,y in zip(action.point,start))

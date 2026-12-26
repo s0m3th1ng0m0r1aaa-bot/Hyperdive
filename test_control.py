@@ -51,10 +51,14 @@ def run():
         raise AssertionError('Tempo excedido. '+p.body.toPlainText())
     with tempfile.TemporaryDirectory() as d:
         folder=Path(d)
-        proc=subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'--fixture',d])
+        # The Windows venv launcher owns a different PID than the Tk window.
+        # This isolated fixture uses only the standard library.
+        proc=subprocess.Popen([sys._base_executable,str(Path(__file__).resolve()),'--fixture',d],
+                              creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             wait(lambda:(folder/'coords.json').exists())
             x,y=json.loads((folder/'coords.json').read_text())
+            wait(lambda:win.pid(win.at((x,y)))==proc.pid)
             hwnd=win.at((x,y))
             assert hwnd and win.pid(hwnd)==proc.pid
             p.show()
@@ -99,20 +103,14 @@ def run():
             screen=app.primaryScreen()
             if screen.devicePixelRatio()==1 and screen.geometry().contains(x,y):
                 assert win.at((x+80,y+32))==hwnd and win.at((x,y))==hwnd
-                p.pick(True,'')
-                QTest.qWait(100)
-                picker=p.picker
-                a=picker.mapFromGlobal(QPoint(x,y))
-                QTest.mousePress(picker,Qt.LeftButton,pos=a)
-                QTest.mouseMove(picker,a+QPoint(79,31))
-                QTest.mouseRelease(picker,Qt.LeftButton,pos=a+QPoint(79,31))
-                wait(lambda:p.active_image is not None)
-                frame=p.active_image[0]
-                assert frame.size==(80,32),frame.size
-                assert frame.getpixel((0,0))==(34,69,103),frame.getpixel((0,0))
-                assert p.bar.go.kind=='send'
+                p.last=(hwnd,proc.pid)
+                p.preview_monitor()
+                assert p.active_image
+                from captura import monitor_of
+                box=monitor_of(hwnd)
+                assert p.active_image[1]==(box[:2],(box[2]-box[0],box[3]-box[1]))
                 p.reset()
-                out.append('recorte local de 80 por 32 pixels')
+                out.append('monitor inteiro')
             start('Digite Olá, João!');finish('Unicode')
             assert snap()['text']=='Olá, João!',snap()
             start('Pressione Ctrl+A');finish('Ctrl+A')
@@ -142,7 +140,8 @@ def run():
             out.append('validação de coordenadas do modelo')
             print(json.dumps(out,ensure_ascii=False))
             path=Path(__file__).resolve().parent.parent/'evidence'/'windows-control.json'
-            path.write_text(json.dumps(dict(destination='isolated Tk test window',passed=out,escape_simulated=True),ensure_ascii=False,indent=2),encoding='utf8')
+            if path.parent.is_dir():
+                path.write_text(json.dumps(dict(destination='isolated Tk test window',passed=out,escape_simulated=True),ensure_ascii=False,indent=2),encoding='utf8')
         finally:
             p.close()
             if proc.poll() is None:proc.terminate()

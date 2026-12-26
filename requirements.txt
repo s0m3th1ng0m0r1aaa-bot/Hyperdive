@@ -2,3 +2,6 @@ Pillow>=12.1
 PySide6-Essentials>=6.8
 comtypes>=1.4
 -r requirements-ocr.txt
+aiortc>=1.18,<2
+av>=18.1,<19
+mss>=10.2,<11

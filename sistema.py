@@ -167,7 +167,7 @@ def taskbar(panel,name,click):
     if not panel.pointer.guard:panel.pointer.start()
     if min(r,width)-max(l,0)<8 or min(b,height)-max(t,0)<8:
         edge=(min(max((l+r)//2,0),width-1),min(max((t+b)//2,0),height-1))
-        win.user.SetCursorPos(*edge)
+        win.move(*edge)
         yield 350
     for attempt in range(4):
         buttons=yield from background(taskbar_buttons,bar,timeout=5)
@@ -178,7 +178,7 @@ def taskbar(panel,name,click):
     start=win.pos()
     for i in range(1,7):
         if win.down(1) or win.down(2):raise win.ControlError('Mouse em uso.')
-        win.user.SetCursorPos(*(round(v+(target-v)*i/6) for v,target in zip(start,point)))
+        win.move(*(round(v+(target-v)*i/6) for v,target in zip(start,point)))
         yield 12
     if win.at(point)!=bar or win.pos()!=point or FIND('Shell_TrayWnd',None)!=bar:
         raise win.ControlError('O ícone ficou coberto.')

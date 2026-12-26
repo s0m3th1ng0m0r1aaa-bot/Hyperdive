@@ -1,4 +1,4 @@
-# Hyperdive 1.1
+# Hyperdive 1.2
 
 Assistente flutuante para Windows que usa visão, teclado, mouse e busca local para executar tarefas em linguagem natural.
 
@@ -6,11 +6,11 @@ O modelo pode procurar aplicativos, janelas, documentos, pastas e controles fora
 
 ## Instalação no Windows
 
-Este guia usa Windows de 64 bits, Python 3.11 e uma conta do ChatGPT com acesso ao Codex. A versão 1.1 solicita o modelo `gpt-6.1-terra`. O acesso depende da conta. Para usar outro provedor visual, consulte [Integrações](Integracoes/LEIA-ME.md).
+Este guia usa Windows de 64 bits, Python 3.11 e uma conta do ChatGPT com acesso ao Codex. A versão 1.2 solicita o modelo `gpt-6.1-terra`. O acesso depende da conta. Para usar outro provedor visual, consulte [Integrações](Integracoes/LEIA-ME.md).
 
 ### 1. Baixe o Hyperdive e o Python
 
-1. [Baixe o projeto em ZIP](https://github.com/s0m3th1ng0m0r1aaa-bot/Hyperdive/archive/refs/heads/main.zip) e use **Extrair tudo** no Explorador.
+1. Localize o arquivo Hyperdive-1.2.zip e use **Extrair tudo** no Explorador.
 2. Instale o [Python 3.11 para Windows](https://www.python.org/downloads/release/python-3119/) pelo **Windows installer (64-bit)**. Mantenha o Python Launcher selecionado.
 3. Entre na pasta extraída que contém `painel.py` e `requirements.txt`. Clique na barra de endereço do Explorador, digite `powershell` e pressione Enter.
 4. Execute os comandos abaixo, um por vez. O primeiro deve mostrar `Python 3.11.x`.
@@ -60,7 +60,7 @@ Para abrir o Hyperdive nas próximas vezes, basta repetir o comando desta etapa 
 
 ### 5. Teste se o modelo responde
 
-O login confirma a conta. Para verificar se o modelo consegue interpretar uma imagem, faça este teste com uma janela sem dados pessoais.
+O login confirma a conta. Para verificar se o modelo consegue interpretar uma imagem, faça este teste com um monitor sem dados pessoais.
 
 1. Abra uma nova janela do Bloco de Notas e digite **Girassol 482**.
 2. Com o texto visível, clique na barra do Hyperdive e envie `? Qual palavra e número aparecem no documento?`.
@@ -78,12 +78,16 @@ O login confirma a conta. Para verificar se o modelo consegue interpretar uma im
 
 ## Uso
 
-Digite um objetivo na barra, como “Encontre o texto mais recente do projeto em Downloads e abra”. Para perguntar sobre a janela sem executar ações, comece com `? `. Pressione **Esc** para interromper o controle.
+Digite um objetivo na barra, como “Encontre o texto mais recente do projeto em Downloads e abra”. Para perguntar sobre a tela sem executar ações, comece com `? `. Pressione **Esc** para interromper o controle.
 
-O assistente pode clicar e digitar sem confirmação a cada etapa. Acompanhe a execução. Imagens da janela, nomes, datas e partes dos caminhos dos resultados podem ser enviados ao provedor selecionado. Feche conteúdo privado antes de iniciar. A busca tem limites de tempo, formatos e diretórios. Verifique o destino antes de continuar uma tarefa sensível.
+O assistente pode clicar e digitar sem confirmação a cada etapa. Acompanhe a execução. Imagens do monitor inteiro, nomes, datas e partes dos caminhos dos resultados podem ser enviados ao provedor selecionado. Feche conteúdo privado antes de iniciar. A busca tem limites de tempo, formatos e diretórios. Verifique o destino antes de continuar uma tarefa sensível.
+
+O Hyperdive lê o monitor inteiro onde está a janela ativa. A transmissão WebRTC em H.264 ocorre no PC. O GPT recebe imagens selecionadas para tomar decisões. O menu **+** permite conferir o monitor e alternar entre vídeo e captura direta.
+
+Ao detectar uso do mouse ou teclado, o Hyperdive devolve o ponteiro e mantém a tarefa aberta. Depois de pelo menos 1,25 segundo sem atividade, verifica a estabilidade da tela, tenta voltar à janela da tarefa e avalia um novo quadro. **Ctrl + Alt + J** permite ajustar o pedido durante a execução.
 
 ## Testes do controlador
 
 ```powershell
-.\.venv\Scripts\python.exe test_terra.py
+.\.venv\Scripts\python.exe -m unittest discover -p "test_*.py"
 ```

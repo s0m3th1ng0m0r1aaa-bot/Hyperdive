@@ -2,6 +2,9 @@
 from visual import *
 from ponteiro import Pointer
 import rapido,primeira,Integracoes,navegador,sistema
+from rtc_video import Video
+from captura import monitor_of
+from atividade import Activity
 from terra import Live,Question,allowed,MODEL,MAX_CALLS,frame_for
 from bridge import prepare,MAX_BYTES
 from diagnostic_input import watch
@@ -14,13 +17,13 @@ from queue import Queue,Empty
 
 NAMES={'click':'Clique','double':'Clique duplo','right':'Clique direito','move':'Mover cursor',
        'drag':'Arrastar','scroll':'Rolar','type':'Digitar','key':'Pressionar'}
-HELP=('Durante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para enviar só a janela ativa ao Terra. Responda às perguntas na própria tela.\n\nUse + → Automático ou digite auto: e a tarefa. Use tela: para o monitor inteiro. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
+HELP=('Hyperdive 1.2 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Mova o mouse ou digite para pausar. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
       '• Digite Olá, João!\n• Clique  (marque o ponto na tela)\n• Clique duplo em 420, 300\n'
       '• Clique direito\n• Mova para 540, 300\n• Arraste de 250, 180 até 450, 300\n'
       '• Procure e abra o arquivo notas.txt em Documentos\n• Clique no Edge na barra de tarefas\n'
       '• Crie uma nova área de trabalho\n• Win + Ctrl + Esquerda\n• Abra a calculadora\n'
       '• Role para baixo 3\n• Pressione Ctrl+A\n\n'
-      'Para perguntar ao ChatGPT ou localizar um botão pelo nome, selecione uma área e confira a imagem. '
+      'Para perguntar ao ChatGPT ou localizar um botão pelo nome, confira a imagem do monitor. '
       'Esc cancela. Arraste a borda da barra para mover.')
 
 def locate(reply):
@@ -41,6 +44,8 @@ class Panel(QWidget):
         rapido.warmup()
         self.early=None
         self.prepare_connection=True
+        self.use_video = True
+        self.warm_video = None
         self.last_plan=None
         self.last_report=None
         self.live=None
@@ -50,7 +55,6 @@ class Panel(QWidget):
         self.pointer=Pointer(self)
         QApplication.instance().aboutToQuit.connect(self.pointer.stop)
         self.ask_cancel=None
-        self.armed=None
         self.jobs=Queue()
         self.generation=0
         self.last=None
@@ -206,6 +210,10 @@ class Panel(QWidget):
             region=region.united(QRegion(path.toFillPolygon().toPolygon()))
         if not region.isEmpty() and region!=self.mask():self.setMask(region)
     def preconnect(self):
+        if self.use_video and self.prepare_connection and not self.running:
+            self.pointer.prepare()
+            if self.warm_video is None or self.warm_video.closed.is_set():
+                self.warm_video = Video()
         if self.provider is None and self.prepare_connection and not self.running and (self.early is None or self.early.closed):
             self.early=primeira.Session()
     def fresh_edit(self):
@@ -213,7 +221,7 @@ class Panel(QWidget):
             self.preconnect()
         self.bar.alert=False
         self.bar.update()
-        if not self.active_image and not self.running and self.armed is None:
+        if not self.active_image and not self.running:
             self.card.hide()
             self.callback=None
             self.notice.hide()
@@ -227,6 +235,8 @@ class Panel(QWidget):
     def enterEvent(self,e):self.closebtn.setVisible(not self.running);self.clip_panel();self.update()
     def leaveEvent(self,e):self.closebtn.hide();self.clip_panel();self.update()
     def busy(self,value,label=''):
+        self.local_activity = Activity() if value and not self.live else None
+        self.local_target = None
         self.running=value
         self.bar.alert=False
         if value and not self.running_flag.isAttached():self.running_flag.create(1)
@@ -246,6 +256,15 @@ class Panel(QWidget):
         self.bar.sync()
         self.display()
 
+    def yield_pointer(self):
+        self.restore_pointer = bool(self.pointer.guard)
+        self.pointer.stop()
+        self.bar.edit.setPlaceholderText('Aguardando você…')
+
+    def resume_pointer(self):
+        if self.restore_pointer:self.pointer.start()
+        self.bar.edit.setPlaceholderText('Control device')
+
     def progress(self,text):
         if self.running and not self.inline:
             self.bar.go.setAccessibleDescription(text)
@@ -263,7 +282,7 @@ class Panel(QWidget):
 
     def hint(self):
         scope=self.provider.label if self.provider else 'GPT-6.1 Terra · Fast'
-        return f'{scope}  ·  Enter controla a janela  ·  tela: monitor inteiro  ·  Esc para parar  ·  F2 resultado'
+        return f'{scope}  ·  Monitor inteiro  ·  Esc para parar  ·  F2 resultado'
 
     def report(self):
         if not self.running and self.last_report:self.details(*self.last_report)
@@ -303,6 +322,8 @@ class Panel(QWidget):
         if not self.inline or not text.strip():return
         if self.action_task is not None:
             self.clear_inline()
+            self.local_activity=Activity()
+            self.local_target=None
             self.advance(text.strip())
             return
         if not self.live:return
@@ -313,6 +334,12 @@ class Panel(QWidget):
             self.pointer.start()
         except Exception as e:self.problem(e)
     def reset(self,*,keep_prepared=False):
+        if self.live is not None:
+            self.live.stop()
+            self.live=None
+        if self.warm_video:
+            self.warm_video.close()
+            self.warm_video = None
         if self.early:
             self.early.close()
             self.early=None
@@ -322,10 +349,6 @@ class Panel(QWidget):
         if self.ask_cancel:
             self.ask_cancel.set()
             self.ask_cancel=None
-        if self.live is not None:
-            self.live.stop()
-            self.live=None
-        self.armed=None
         self.system_goal=None
         self.generation+=1
         if self.action_task is not None:
@@ -391,10 +414,13 @@ class Panel(QWidget):
             self.details('Como controlar',('Ctrl + Alt + J traz a barra para a frente.\n' if self.hotkey else '')+HELP)
     def menu(self,*a):
         if self.running:return
-        if self.armed is not None:self.reset()
         m=QMenu(self)
         m.setStyleSheet('QMenu{background:#fafbff;color:#222833;border:1px solid #bec8d7;padding:6px;} QMenu::item{padding:7px 20px;} QMenu::item:selected{background:#e0e8f4;border-radius:6px;} QMenu::separator{height:1px;background:#d8dde5;margin:4px;}')
         m.setFont(font(13))
+        streaming = m.addAction('Vídeo em tempo real · WebRTC')
+        streaming.setCheckable(True)
+        streaming.setChecked(self.use_video)
+        streaming.toggled.connect(self.select_video)
         providers=m.addMenu('Inteligência artificial')
         def add_provider(label,profile):
             action=providers.addAction(label.replace('&','&&'))
@@ -409,11 +435,19 @@ class Panel(QWidget):
                 providers.addAction(filename+' · configuração inválida').setEnabled(False)
         providers.addSeparator()
         providers.addAction('Abrir pasta de integrações',lambda:os.startfile(str(Integracoes.FOLDER)))
-        for name,fn in [('Perguntar sobre a janela  ·  ?',self.prepare_question),('Automático · Janela ativa',lambda:self.arm(False)),('Automático · Monitor inteiro',lambda:self.arm(True)),('',''),('Selecionar área da tela…',lambda:self.pick(True,'')),('Abrir imagem…',self.file),('Abrir pasta .frames…',self.folder),('Imagem de teste',lambda:self.picture(prepare(synthetic(),None),'',None)),('',''),('Marcar um clique',lambda:self.pick(False,win.Action('click'))),('Último resultado    F2',self.report),('Comandos e atalhos    F1',self.help),('Conta do ChatGPT',self.account),('',''),('Fechar a ponte',self.close)]:
+        for name,fn in [('Perguntar sobre a tela  ·  ?',self.prepare_question),('Conferir monitor inteiro…',self.preview_monitor),('',''),('Abrir imagem…',self.file),('Abrir pasta .frames…',self.folder),('Imagem de teste',lambda:self.picture(prepare(synthetic(),None),'',None)),('',''),('Marcar um clique',lambda:self.pick(win.Action('click'))),('Último resultado    F2',self.report),('Comandos e atalhos    F1',self.help),('Conta do ChatGPT',self.account),('',''),('Fechar a ponte',self.close)]:
             if not name:m.addSeparator()
             else:m.addAction(name,fn)
         m.exec(self.bar.mapToGlobal(self.bar.rect().bottomLeft()))
         m.deleteLater()
+    def select_video(self, enabled):
+        if self.running:
+            return
+        self.use_video = enabled
+        if not enabled and self.warm_video:
+            self.warm_video.close()
+            self.warm_video = None
+
     def select_provider(self,profile):
         if self.running:return
         if self.early:
@@ -429,25 +463,29 @@ class Panel(QWidget):
         self.reset()
         self.bar.edit.setText('? '+text)
         self.bar.edit.setFocus()
-    def question(self,question):
+    def monitor_frame(self):
         if not self.last or win.pid(self.last[0])!=self.last[1]:
             raise ValueError('Selecione a janela e volte com Ctrl + Alt + J.')
         h=self.last[0]
         allowed(h)
-        im,_=frame_for(h,None,None)
+        return frame_for(monitor_of(h), win.rect(int(self.winId())))
+
+    def preview_monitor(self):
+        try:
+            image, box = self.monitor_frame()
+            self.picture(image, self.bar.edit.text(), (box[:2], (box[2]-box[0], box[3]-box[1])))
+        except Exception as error:
+            self.problem(error)
+
+    def question(self,question):
+        im,_ = self.monitor_frame()
         cancel=threading.Event()
         self.ask_cancel=cancel
         def worker():
             out=[]
             (self.provider or ChatGPTPlan()).send(im,out.append,question=question,cancel=cancel)
             return ''.join(out)
-        self.task('Lendo a janela…',worker,lambda answer:self.details(question[:80],answer))
-    def arm(self,screen):
-        self.armed=screen
-        self.preconnect()
-        self.bar.edit.setPlaceholderText('Monitor inteiro' if screen else 'Control device')
-        self.bar.edit.setFocus()
-
+        self.task('Lendo a tela…',worker,lambda answer:self.details(question[:80],answer))
     def system_task(self,goal):
         items=sistema.plan(goal)
         if not items:return False
@@ -467,19 +505,22 @@ class Panel(QWidget):
         self.action_task=navegador.navigate(url,previous)
         self.schedule(20)
 
-    def start_task(self,screen):
+    def start_task(self):
         goal=self.bar.edit.text().strip()
         if not goal:
-            self.arm(screen)
+            self.bar.edit.setFocus()
+            return
+        if goal.startswith("?") and goal[1:].strip():
+            self.question(goal[1:].strip())
             return
         if self.system_task(goal):return
         url=navegador.site(goal)
         if url:
             self.open_site(url)
             return
-        self.begin_agent(goal,screen)
+        self.begin_agent(goal)
 
-    def begin_agent(self,goal,screen,*,search_only=False):
+    def begin_agent(self,goal,*,search_only=False):
         h=None
         if not search_only and self.last and win.pid(self.last[0])==self.last[1]:
             h=self.last[0]
@@ -489,10 +530,15 @@ class Panel(QWidget):
         self.pointer.prepare()
         started=time.perf_counter()
         early,self.early=self.early,None
+        video, self.warm_video = self.warm_video, None
+        if self.use_video and video is None:
+            video = Video()
         self.reset(keep_prepared=True)
-        try:self.live=Live(self,goal,h,screen,early=early,model=self.provider)
+        try:
+            self.live = Live(self, goal, h, early=early, model=self.provider, video=video)
         except Exception:
             if early:early.close()
+            if video:video.close()
             raise
         self.live.start=started
         self.busy(True,'Terra  ·  Iniciando  ·  Esc')
@@ -515,26 +561,18 @@ class Panel(QWidget):
         if not f:return
         ask=self.bar.edit.text()
         self.task('Carregando quadro…',lambda:prepare(next(watch(f)),None),lambda im:self.picture(im,ask,None))
-    def pick(self,area,request):
+    def pick(self,request):
         s=QGuiApplication.screenAt(QCursor.pos()) or self.screen()
         self.card.hide()
         self.hide()
-        self.picker=Picker(s,area)
-        self.picker.picked.connect(lambda val:QTimer.singleShot(150,lambda:self.picked(val,area,request)))
+        self.picker=Picker(s)
+        self.picker.picked.connect(lambda val:QTimer.singleShot(150,lambda:self.picked(val,request)))
         self.picker.show();self.picker.raise_();self.picker.activateWindow()
-    def picked(self,val,area,request):
+    def picked(self,val,request):
         self.picker=None
         try:
             if not val:self.reset();return
-            if area:
-                screen,r,origin,d=val
-                pm=screen.grabWindow(0,r.x(),r.y(),r.width(),r.height())
-                if pm.isNull():raise ValueError('O Windows não permitiu capturar essa área.')
-                im=photo(pm)
-                context=(origin,im.size)
-                im.thumbnail((1280,1280),Image.Resampling.LANCZOS)
-                self.picture(im,request,context)
-            else:self.review(replace(request,point=val))
+            self.review(replace(request,point=val))
         except Exception as e:self.problem(e)
         finally:
             self.show();self.display();self.raise_();self.activateWindow()
@@ -561,7 +599,7 @@ class Panel(QWidget):
             self.active_image=None
             if not find:self.details(self.provider.name if self.provider else 'ChatGPT',reply);return
             xy=locate(reply)
-            if not xy:self.details('Alvo não identificado','Selecione uma região menor ou use “clique” e marque o ponto.');return
+            if not xy:self.details('Alvo não identificado','Use “clique” e marque o ponto.');return
             origin,size=context
             point=tuple(origin[i]+round(xy[i]*(size[i]-1)) for i in (0,1))
             kind='right' if 'direito' in ask.lower() else 'double' if 'duplo' in ask.lower() or 'duas vezes' in ask.lower() else 'move' if win.fold(ask).startswith('mov') else 'click'
@@ -606,6 +644,24 @@ class Panel(QWidget):
         QTimer.singleShot(ms,lambda:self.advance() if self.generation==g else None)
     def advance(self,answer=None):
         try:
+            gate = self.local_activity
+            if gate:
+                now = time.perf_counter()
+                paused = gate.paused_at is not None
+                busy = gate.busy(now)
+                if busy and not paused:
+                    if win.own_drag:
+                        self.action_task.close()
+                        self.action_task=None
+                        raise win.ControlError('Arraste liberado para você.')
+                    self.yield_pointer()
+                if busy or (paused and not gate.stable(now,self.local_target,None)):
+                    g=self.generation
+                    QTimer.singleShot(25,lambda:self.advance(answer) if self.generation==g else None)
+                    return
+                if paused:self.resume_pointer()
+                h=win.foreground()
+                self.local_target = (h,win.pid(h)) if h and win.pid(h)!=os.getpid() else None
             step=self.action_task.send(answer)
             if isinstance(step,Question):
                 self.ask_inline(step)
@@ -617,7 +673,7 @@ class Panel(QWidget):
             if not self.system_goal:
                 self.problem(error)
                 return
-            try:self.begin_agent(self.system_goal,False,search_only=True)
+            try:self.begin_agent(self.system_goal,search_only=True)
             except Exception as cause:self.problem(cause)
         except Exception as e:self.problem(e)
     def submit(self):
@@ -627,9 +683,6 @@ class Panel(QWidget):
         if self.running:self.reset();return
         try:
             text=self.bar.edit.text().strip()
-            if self.armed is not None:
-                self.start_task(self.armed)
-                return
             if self.active_image:
                 im,ctx=self.active_image
                 self.analyze(im,text,ctx);return
@@ -649,19 +702,19 @@ class Panel(QWidget):
                 self.question(text[1:].strip());return
             if text.endswith('?') and not text.lower().startswith(('auto:','terra:','tela:')):
                 if re.match(r'^(?:voce |vc )?(?:pode|poderia|consegue|da pra|da para|seria possivel|por favor)\b',win.fold(text)):
-                    self.begin_agent(text,False)
+                    self.begin_agent(text)
                     return
-                self.details('Perguntar sobre a janela ativa?', 'Envia uma imagem de '+(win.title(self.last[0])[:55] if self.last else 'sua janela')+' ao Terra. Para enviar direto, comece com ? .','Perguntar',lambda:self.question(text))
+                self.details('Perguntar sobre a tela?', 'Envia uma imagem do monitor inteiro ao provedor selecionado. Para enviar direto, comece com ? .','Perguntar',lambda:self.question(text))
                 return
             if text.lower().startswith(('auto:', 'tela:', 'terra:')):
                 self.bar.edit.setText(text.split(':',1)[1].strip())
-                self.start_task(text.lower().startswith('tela:'))
+                self.start_task()
                 return
             if self.system_task(text):return
-            if len(rapido.steps(text))>1:self.start_task(False);return
+            if len(rapido.steps(text))>1:self.start_task();return
             a=win.parse(text)
-            if not a or a.kind in ('locate','type'):self.start_task(False)
-            elif a.kind in ('click','double','right','move') and not a.point:self.pick(False,a)
+            if not a or a.kind in ('locate','type'):self.start_task()
+            elif a.kind in ('click','double','right','move') and not a.point:self.pick(a)
             else:self.review(a)
         except Exception as e:self.problem(e)
     def dictate(self):
@@ -694,6 +747,8 @@ def unique_bar():
 if __name__=='__main__':
     from PySide6.QtGui import QIcon
     app=QApplication(sys.argv)
+    app.setApplicationName('Hyperdive')
+    app.setApplicationVersion('1.2.0')
     singleton=unique_bar()
     app.setQuitOnLastWindowClosed(False)
     panel=Panel()
