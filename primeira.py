@@ -109,7 +109,7 @@ class Session:
                     cwd=folder,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
                 try:
                     threading.Thread(target=self._read,args=(self.server.stdout,),daemon=True).start()
-                    self._rpc('initialize',dict(clientInfo=dict(name='control_device',title='Control device',version='1.2.0')),1)
+                    self._rpc('initialize',dict(clientInfo=dict(name='control_device',title='Control device',version='1.3.0')),1)
                     self._rpc('initialized',{})
                     r=self._rpc('thread/start',dict(model=MODEL,modelProvider='openai',ephemeral=True,approvalPolicy='never',
                         sandbox='read-only',cwd=folder,serviceTier='priority',

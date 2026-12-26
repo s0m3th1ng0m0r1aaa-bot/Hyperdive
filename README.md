@@ -1,4 +1,4 @@
-# Hyperdive 1.2
+# Hyperdive 1.3
 
 Assistente flutuante para Windows que usa visão, teclado, mouse e busca local para executar tarefas em linguagem natural.
 
@@ -6,11 +6,11 @@ O modelo pode procurar aplicativos, janelas, documentos, pastas e controles fora
 
 ## Instalação no Windows
 
-Este guia usa Windows de 64 bits, Python 3.11 e uma conta do ChatGPT com acesso ao Codex. A versão 1.2 solicita o modelo `gpt-6.1-terra`. O acesso depende da conta. Para usar outro provedor visual, consulte [Integrações](Integracoes/LEIA-ME.md).
+Este guia usa Windows de 64 bits, Python 3.11 e uma conta do ChatGPT com acesso ao Codex. A versão 1.3 solicita o modelo `gpt-6.1-terra`. O acesso depende da conta. Para usar outro provedor visual, consulte [Integrações](Integracoes/LEIA-ME.md).
 
 ### 1. Baixe o Hyperdive e o Python
 
-1. Localize o arquivo Hyperdive-1.2.zip e use **Extrair tudo** no Explorador.
+1. [Baixe o Hyperdive 1.3 em ZIP](https://github.com/s0m3th1ng0m0r1aaa-bot/Hyperdive/archive/refs/tags/v1.3.0.zip) e use **Extrair tudo** no Explorador.
 2. Instale o [Python 3.11 para Windows](https://www.python.org/downloads/release/python-3119/) pelo **Windows installer (64-bit)**. Mantenha o Python Launcher selecionado.
 3. Entre na pasta extraída que contém `painel.py` e `requirements.txt`. Clique na barra de endereço do Explorador, digite `powershell` e pressione Enter.
 4. Execute os comandos abaixo, um por vez. O primeiro deve mostrar `Python 3.11.x`.

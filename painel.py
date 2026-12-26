@@ -16,7 +16,7 @@ from queue import Queue,Empty
 
 NAMES={'click':'Clique','double':'Clique duplo','right':'Clique direito','move':'Mover cursor',
        'drag':'Arrastar','scroll':'Rolar','type':'Digitar','key':'Pressionar'}
-HELP=('Hyperdive 1.2 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nUse + → Hypervision para observar. Ctrl + Alt + J traz a barra de volta.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
+HELP=('Hyperdive 1.3 · O vídeo WebRTC local começa com a tarefa visual. Use + para ligar ou desligar.\n\nUse + → Hypervision para observar. Ctrl + Alt + J traz a barra de volta.\n\nDurante uma tarefa, Ctrl + Alt + J pausa para ajustar o pedido. F2 mostra o último resultado.\n\nDigite ? e uma pergunta para consultar a tela inteira. Responda às perguntas na própria tela.\n\nA leitura abrange o monitor inteiro. Esc encerra.\n\nDigite um pedido e pressione Enter.\n\n'
       '• Digite Olá, João!\n• Clique  (marque o ponto na tela)\n• Clique duplo em 420, 300\n'
       '• Clique direito\n• Mova para 540, 300\n• Arraste de 250, 180 até 450, 300\n'
       '• Procure e abra o arquivo notas.txt em Documentos\n• Clique no Edge na barra de tarefas\n'
@@ -778,9 +778,11 @@ def unique_bar():
     return mutex
 
 if __name__=='__main__':
+    import ctypes
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Hyperdive.Windows')
     app=QApplication(sys.argv)
     app.setApplicationName('Hyperdive')
-    app.setApplicationVersion('1.2.0')
+    app.setApplicationVersion('1.3.0')
     singleton=unique_bar()
     app.setQuitOnLastWindowClosed(False)
     panel=Panel()
